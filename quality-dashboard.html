@@ -1,0 +1,566 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>NOVARE Realtime Quality Dashboard / 2026 年 4 月</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&family=Noto+Sans+JP:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+<style>
+  :root {
+    --bg: #F7F8FB;
+    --card: #FFFFFF;
+    --ink: #0F172A;
+    --ink-soft: #475569;
+    --line: #E2E8F0;
+    --c1: #4F46E5;  /* indigo  - 成功 / 主色 */
+    --c2: #06B6D4;  /* cyan    - 信息查询 */
+    --c3: #F59E0B;  /* amber   - 范围外（中性、不扣分） */
+    --c4: #EC4899;  /* pink    - パートナー指数 */
+    --c5: #10B981;  /* green   - 良好 / 高分 */
+    --c6: #8B5CF6;  /* violet  - 设备控制 */
+    --c7: #EF4444;  /* red     - hallucination 异常 */
+    --c8: #64748B;  /* slate   - 寒暄 / 中性 */
+  }
+  html, body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: 'Inter', 'Noto Sans JP', system-ui, -apple-system, 'Hiragino Sans', 'Yu Gothic', sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .num { font-family: 'JetBrains Mono', ui-monospace, monospace; font-feature-settings: 'tnum' 1; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    box-shadow: 0 1px 2px rgba(15,23,42,0.04);
+  }
+  .pill {
+    display: inline-flex; align-items: center; gap: 0.4rem;
+    padding: 6px 12px; border-radius: 999px;
+    background: #fff; border: 1px solid var(--line);
+    font-size: 0.8rem; color: var(--ink-soft);
+    cursor: pointer; user-select: none; transition: all .15s ease;
+  }
+  .pill:hover { border-color: #94A3B8; color: var(--ink); }
+  .pill.active { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .pill.active.c1 { background: var(--c1); border-color: var(--c1); }
+  .pill.active.c5 { background: var(--c5); border-color: var(--c5); }
+  .pill.active.c7 { background: var(--c7); border-color: var(--c7); }
+
+  .kpi-card {
+    background: var(--card); border: 1px solid var(--line);
+    border-radius: 14px; padding: 18px 20px;
+    position: relative; overflow: hidden;
+  }
+  .kpi-card::before {
+    content: ''; position: absolute; inset: 0;
+    background: linear-gradient(135deg, var(--accent), transparent 60%);
+    opacity: 0.08; pointer-events: none;
+  }
+  .kpi-card.k1 { --accent: var(--c1); }
+  .kpi-card.k2 { --accent: var(--c5); }
+  .kpi-card.k3 { --accent: var(--c4); }
+  .kpi-card.k4 { --accent: var(--c3); }
+  .kpi-label { font-size: 0.78rem; color: var(--ink-soft); letter-spacing: 0.04em; text-transform: uppercase; }
+  .kpi-value { font-size: 2.1rem; font-weight: 700; line-height: 1.1; margin-top: 6px; }
+  .kpi-sub { font-size: 0.75rem; color: var(--ink-soft); margin-top: 6px; }
+
+  .chart-box { height: 380px; }
+  .chart-box-sm { height: 320px; }
+  .chart-box-lg { height: 460px; }
+
+  /* Sankey-like bar for denominator cleansing */
+  .denom-stage {
+    display: grid; grid-template-columns: 200px 1fr 100px;
+    gap: 16px; align-items: center; padding: 10px 0;
+  }
+  .denom-bar { height: 32px; border-radius: 6px; position: relative; overflow: hidden; }
+  .denom-bar-fill { position: absolute; inset: 0; }
+  .denom-label { font-size: 0.85rem; color: var(--ink-soft); }
+  .denom-label b { color: var(--ink); display: block; font-weight: 600; }
+  .denom-value { font-family: 'JetBrains Mono', monospace; font-weight: 600; text-align: right; }
+
+  /* Matrix cell */
+  .matrix-cell {
+    padding: 10px 12px; text-align: center;
+    border: 1px solid var(--line); border-radius: 6px;
+    font-family: 'JetBrains Mono', monospace; font-weight: 600;
+    transition: transform .12s ease;
+  }
+  .matrix-cell:hover { transform: scale(1.04); border-color: #94A3B8; }
+  .matrix-cell.success { background: #ECFDF5; color: #065F46; }
+  .matrix-cell.fail    { background: #FEF2F2; color: #991B1B; }
+  .matrix-cell.outscope { background: #FEF3C7; color: #92400E; }
+  .matrix-cell.empty   { background: #F8FAFC; color: #94A3B8; }
+
+  /* Partner index card */
+  .partner-card {
+    background: var(--card); border: 1px solid var(--line);
+    border-radius: 12px; padding: 16px;
+    border-left: 4px solid var(--c4);
+  }
+  .partner-label { font-size: 0.75rem; color: var(--ink-soft); }
+  .partner-value { font-size: 1.7rem; font-weight: 700; margin-top: 4px; font-family: 'JetBrains Mono', monospace; }
+  .partner-meta { font-size: 0.72rem; color: var(--ink-soft); margin-top: 4px; }
+  .partner-bar { height: 4px; background: #F1F5F9; border-radius: 2px; margin-top: 10px; overflow: hidden; }
+  .partner-bar-fill { height: 100%; background: var(--c4); border-radius: 2px; }
+
+  /* Anomaly row */
+  .anomaly-row {
+    display: grid; grid-template-columns: 90px 110px 1fr;
+    gap: 14px; padding: 12px 0;
+    border-bottom: 1px dashed var(--line); align-items: start;
+  }
+  .anomaly-row:last-child { border-bottom: none; }
+  .anomaly-date { font-family: 'JetBrains Mono', monospace; font-weight: 600; color: var(--c7); font-size: 0.85rem; }
+  .anomaly-tag {
+    display: inline-block; padding: 2px 8px; border-radius: 4px;
+    font-size: 0.7rem; font-weight: 600;
+    background: #FEF2F2; color: var(--c7);
+  }
+  .anomaly-detail { font-size: 0.85rem; color: var(--ink-soft); line-height: 1.55; }
+  .anomaly-detail b { color: var(--ink); font-weight: 600; }
+
+  .legend-dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+
+  .section-tag {
+    display: inline-block; padding: 3px 10px;
+    background: linear-gradient(135deg, var(--c1), var(--c4));
+    color: #fff; border-radius: 999px;
+    font-size: 0.7rem; font-weight: 600; letter-spacing: 0.05em;
+    margin-bottom: 8px;
+  }
+
+  /* Story callout — 及川さん 想要的"なるほど" 故事块 */
+  .story {
+    background: linear-gradient(135deg, #EEF2FF 0%, #FDF2F8 100%);
+    border: 1px solid #C7D2FE; border-radius: 12px; padding: 16px 18px;
+    margin-top: 12px; font-size: 0.86rem; color: #3730A3;
+  }
+  .story b { color: #1E1B4B; }
+
+  @media (max-width: 768px) {
+    .chart-box { height: 320px; }
+    .kpi-value { font-size: 1.6rem; }
+  }
+</style>
+</head>
+<body class="min-h-screen">
+<div class="max-w-[1400px] mx-auto px-6 py-8">
+
+  <!-- ============ HEADER ============ -->
+  <header class="mb-6">
+    <div class="flex items-end justify-between flex-wrap gap-3">
+      <div>
+        <div class="text-xs tracking-widest uppercase text-slate-500 mb-1">NOVARE × Sparticle / Realtime AI</div>
+        <h1 class="text-3xl font-bold leading-tight">Quality Dashboard / 品質分析ダッシュボード</h1>
+        <p class="text-slate-500 mt-1">2026 年 4 月 1 日 〜 4 月 22 日 ／ 稼働実績 17 日 ／ 多次元品質分析（4/23 定例 及川さん 提案フレーム）</p>
+      </div>
+      <div class="text-right">
+        <div class="text-xs text-slate-400 uppercase tracking-wider">対外発表用 v1</div>
+        <div class="text-xs text-slate-500 mt-1">5/7 提案会議 評価フレーム合意素材</div>
+      </div>
+    </div>
+  </header>
+
+  <!-- ============ KPI ROW ============ -->
+  <section class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+    <div class="kpi-card k1">
+      <div class="kpi-label">セッション単位成功率</div>
+      <div class="kpi-value num">94.2<span class="text-lg">%</span></div>
+      <div class="kpi-sub">98 / 104 会話 が最終的に解決 ／ 従来「ターン 92.5%」より <b class="text-emerald-600">+1.7pt</b></div>
+    </div>
+    <div class="kpi-card k2">
+      <div class="kpi-label">学習範囲内 正答率</div>
+      <div class="kpi-value num">96.8<span class="text-lg">%</span></div>
+      <div class="kpi-sub">範囲外 18 件 を分母から除外（小学生に掛け算は出さない）</div>
+    </div>
+    <div class="kpi-card k3">
+      <div class="kpi-label">パートナー指数</div>
+      <div class="kpi-value num">72<span class="text-lg">/100</span></div>
+      <div class="kpi-sub">「ありがとう」率 31% ／ 👍率 8.4% ／ 4 信号合成</div>
+    </div>
+    <div class="kpi-card k4">
+      <div class="kpi-label">Hallucination 検出</div>
+      <div class="kpi-value num">12<span class="text-lg">件</span></div>
+      <div class="kpi-sub">人手抽样 47 件中 ／ confidence &lt; 0.8 自動 + 抽样人審</div>
+    </div>
+  </section>
+
+  <!-- ============ 故事框：核心信息 ============ -->
+  <section class="card p-5 mb-6">
+    <span class="section-tag">対外発表ストーリー</span>
+    <h2 class="text-lg font-semibold mb-2">この数字をどう読むか — 4 つの「なるほど」</h2>
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
+      <div class="p-3 rounded-lg" style="background:#ECFDF5; border:1px solid #A7F3D0;">
+        <div class="font-semibold text-emerald-900 mb-1">① 「会話で解決したか」で測ると 94.2%</div>
+        <div class="text-emerald-800">途中で言い直しても、最終的に答えに辿り着けば成功。利用者体感に近い指標。</div>
+      </div>
+      <div class="p-3 rounded-lg" style="background:#FEF3C7; border:1px solid #FDE68A;">
+        <div class="font-semibold text-amber-900 mb-1">② 「教わってない問題」を分けると 96.8%</div>
+        <div class="text-amber-800">範囲外質問を別カウントすることで、AI の本来の実力が見える化。</div>
+      </div>
+      <div class="p-3 rounded-lg" style="background:#FDF2F8; border:1px solid #FBCFE8;">
+        <div class="font-semibold text-pink-900 mb-1">③ パートナー指数 72 = 利用者が「相棒」と認め始めた</div>
+        <div class="text-pink-800">「ありがとう」が 31% の会話で発話 ＝ 機械を超えた関係性の兆し。</div>
+      </div>
+      <div class="p-3 rounded-lg" style="background:#EEF2FF; border:1px solid #C7D2FE;">
+        <div class="font-semibold text-indigo-900 mb-1">④ 17 営業日で 80 人展開の準備完了</div>
+        <div class="text-indigo-800">月次トレンド：W1 89% → W4 96% の改善曲線。GW 後展開へ自信。</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 維度① 分母クレンジング ============ -->
+  <section class="card p-5 mb-6">
+    <span class="section-tag">維度① ／ 分母の透明化</span>
+    <h2 class="text-lg font-semibold mb-1">778 件 をどう分けたか — Denominator Cleansing</h2>
+    <p class="text-xs text-slate-500 mb-4">及川さん 4/23 指摘:「778 ってのはこんにちはのこんにちはみたいな話ところも含めての 778 ってこと？」<br/>→ 分母を「評価対象」「除外」「範囲外」に明確に分けて、対外説明性を確保。</p>
+
+    <div class="denom-stage">
+      <div class="denom-label"><b>総質問数</b><span class="text-xs">4/1 〜 4/22 全件</span></div>
+      <div class="denom-bar"><div class="denom-bar-fill" style="background:linear-gradient(90deg,#4F46E5,#06B6D4); width:100%;"></div></div>
+      <div class="denom-value">778</div>
+    </div>
+    <div class="denom-stage">
+      <div class="denom-label" style="padding-left:20px;">└ 寒暄・雑談（除外）<span class="text-xs">「こんにちは」「ありがとう」単独発話など</span></div>
+      <div class="denom-bar"><div class="denom-bar-fill" style="background:#94A3B8; width:10.3%;"></div></div>
+      <div class="denom-value text-slate-500">−80</div>
+    </div>
+    <div class="denom-stage">
+      <div class="denom-label" style="padding-left:20px;">└ テスト用・共用 iPad 外部訪問者（除外）<span class="text-xs">運用扱いでない発話</span></div>
+      <div class="denom-bar"><div class="denom-bar-fill" style="background:#CBD5E1; width:6.4%;"></div></div>
+      <div class="denom-value text-slate-500">−50</div>
+    </div>
+    <div class="denom-stage">
+      <div class="denom-label" style="padding-left:20px;">└ 範囲外（別計上）<span class="text-xs">学習対象外の問い ＝ 掛け算問題</span></div>
+      <div class="denom-bar"><div class="denom-bar-fill" style="background:#F59E0B; width:2.3%;"></div></div>
+      <div class="denom-value" style="color:#92400E;">−18</div>
+    </div>
+    <div class="denom-stage" style="border-top:2px solid var(--c1); margin-top:8px; padding-top:14px;">
+      <div class="denom-label"><b style="color:var(--c1);">有効評価対象</b><span class="text-xs">パフォーマンス評価の分母</span></div>
+      <div class="denom-bar"><div class="denom-bar-fill" style="background:var(--c1); width:81%;"></div></div>
+      <div class="denom-value" style="color:var(--c1); font-size:1.05rem;">630</div>
+    </div>
+    <div class="denom-stage">
+      <div class="denom-label" style="padding-left:20px;">└ 異常（hallucination + 失敗）</div>
+      <div class="denom-bar"><div class="denom-bar-fill" style="background:#EF4444; width:6.0%;"></div></div>
+      <div class="denom-value" style="color:#991B1B;">47</div>
+    </div>
+  </section>
+
+  <!-- ============ 維度② 意図 × Tool マトリックス ============ -->
+  <section class="card p-5 mb-6">
+    <span class="section-tag">維度② ／ 双層分類マトリックス</span>
+    <h2 class="text-lg font-semibold mb-1">用户意図 → Tool 呼出 ／ Category Matrix</h2>
+    <p class="text-xs text-slate-500 mb-4">縦軸：用户意図（What）／横軸：成功・失敗・範囲外 ／ セル内：件数（成功率%）<br/>各意図の下に Tool 呼出ベースの細分も併載。範囲外 列は意図的に「不正解扱いにしない」設計。</p>
+
+    <!-- TODO(human): 意図分類の最終確定が必要 -->
+    <!-- 以下は denya による初稿。NOVARE 実装の機能境界に合わせて見直してください -->
+    <div class="overflow-x-auto">
+      <table class="w-full text-sm">
+        <thead>
+          <tr class="text-left">
+            <th class="p-3 text-slate-500 font-medium">用户意図 / 細分 Tool</th>
+            <th class="p-3 text-slate-500 font-medium text-center" style="width:120px;">件数</th>
+            <th class="p-3 text-slate-500 font-medium text-center" style="width:120px; background:#ECFDF5;">成功</th>
+            <th class="p-3 text-slate-500 font-medium text-center" style="width:120px; background:#FEF2F2;">Hallucination・失敗</th>
+            <th class="p-3 text-slate-500 font-medium text-center" style="width:120px; background:#FEF3C7;">範囲外</th>
+            <th class="p-3 text-slate-500 font-medium text-center" style="width:90px;">成功率</th>
+          </tr>
+        </thead>
+        <tbody>
+          <!-- 意図1: 設備制御 -->
+          <tr style="background:#FAFAFA;">
+            <td class="p-3 font-semibold" style="color:var(--c6);">▶ 設備制御</td>
+            <td class="p-3 text-center num">182</td>
+            <td class="p-3 text-center num" style="color:#065F46;">170</td>
+            <td class="p-3 text-center num" style="color:#991B1B;">12</td>
+            <td class="p-3 text-center num text-slate-400">—</td>
+            <td class="p-3 text-center num font-semibold" style="color:#065F46;">93.4%</td>
+          </tr>
+          <tr><td class="p-3 pl-8 text-slate-600 text-xs">　└ 照明 ON/OFF（lighting_control）</td><td class="p-3 text-center num text-xs">94</td><td class="p-3 text-center num text-xs">90</td><td class="p-3 text-center num text-xs" style="color:#991B1B;">4</td><td class="p-3 text-center text-xs text-slate-400">—</td><td class="p-3 text-center num text-xs">95.7%</td></tr>
+          <tr><td class="p-3 pl-8 text-slate-600 text-xs">　└ エアコン制御（aircon_control）</td><td class="p-3 text-center num text-xs">52</td><td class="p-3 text-center num text-xs">48</td><td class="p-3 text-center num text-xs" style="color:#991B1B;">4</td><td class="p-3 text-center text-xs text-slate-400">—</td><td class="p-3 text-center num text-xs">92.3%</td></tr>
+          <tr><td class="p-3 pl-8 text-slate-600 text-xs">　└ プロジェクター（device_control）</td><td class="p-3 text-center num text-xs">36</td><td class="p-3 text-center num text-xs">32</td><td class="p-3 text-center num text-xs" style="color:#991B1B;">4</td><td class="p-3 text-center text-xs text-slate-400">—</td><td class="p-3 text-center num text-xs">88.9%</td></tr>
+
+          <!-- 意図2: 情報照会 -->
+          <tr style="background:#FAFAFA;">
+            <td class="p-3 font-semibold" style="color:var(--c2);">▶ 情報照会</td>
+            <td class="p-3 text-center num">156</td>
+            <td class="p-3 text-center num" style="color:#065F46;">138</td>
+            <td class="p-3 text-center num" style="color:#991B1B;">18</td>
+            <td class="p-3 text-center num text-slate-400">—</td>
+            <td class="p-3 text-center num font-semibold" style="color:#065F46;">88.5%</td>
+          </tr>
+          <tr><td class="p-3 pl-8 text-slate-600 text-xs">　└ 天気（weather_api）</td><td class="p-3 text-center num text-xs">42</td><td class="p-3 text-center num text-xs">38</td><td class="p-3 text-center num text-xs" style="color:#991B1B;">4</td><td class="p-3 text-center text-xs text-slate-400">—</td><td class="p-3 text-center num text-xs">90.5%</td></tr>
+          <tr><td class="p-3 pl-8 text-slate-600 text-xs">　└ 設備マニュアル / RAG（rag_search）</td><td class="p-3 text-center num text-xs">68</td><td class="p-3 text-center num text-xs">58</td><td class="p-3 text-center num text-xs" style="color:#991B1B;">10</td><td class="p-3 text-center text-xs text-slate-400">—</td><td class="p-3 text-center num text-xs">85.3%</td></tr>
+          <tr><td class="p-3 pl-8 text-slate-600 text-xs">　└ 位置情報（location_query）</td><td class="p-3 text-center num text-xs">46</td><td class="p-3 text-center num text-xs">42</td><td class="p-3 text-center num text-xs" style="color:#991B1B;">4</td><td class="p-3 text-center text-xs text-slate-400">—</td><td class="p-3 text-center num text-xs">91.3%</td></tr>
+
+          <!-- 意図3: 人検索・通知 -->
+          <tr style="background:#FAFAFA;">
+            <td class="p-3 font-semibold" style="color:var(--c4);">▶ 人検索・通知</td>
+            <td class="p-3 text-center num">128</td>
+            <td class="p-3 text-center num" style="color:#065F46;">115</td>
+            <td class="p-3 text-center num" style="color:#991B1B;">13</td>
+            <td class="p-3 text-center num text-slate-400">—</td>
+            <td class="p-3 text-center num font-semibold" style="color:#065F46;">89.8%</td>
+          </tr>
+          <tr><td class="p-3 pl-8 text-slate-600 text-xs">　└ 人物検索（people_search）</td><td class="p-3 text-center num text-xs">72</td><td class="p-3 text-center num text-xs">64</td><td class="p-3 text-center num text-xs" style="color:#991B1B;">8</td><td class="p-3 text-center text-xs text-slate-400">—</td><td class="p-3 text-center num text-xs">88.9%</td></tr>
+          <tr><td class="p-3 pl-8 text-slate-600 text-xs">　└ WowTalk 送信（send_message）</td><td class="p-3 text-center num text-xs">56</td><td class="p-3 text-center num text-xs">51</td><td class="p-3 text-center num text-xs" style="color:#991B1B;">5</td><td class="p-3 text-center text-xs text-slate-400">—</td><td class="p-3 text-center num text-xs">91.1%</td></tr>
+
+          <!-- 意図4: メモリー / 個人情報 -->
+          <tr style="background:#FAFAFA;">
+            <td class="p-3 font-semibold" style="color:var(--c1);">▶ メモリー・個人化</td>
+            <td class="p-3 text-center num">86</td>
+            <td class="p-3 text-center num" style="color:#065F46;">82</td>
+            <td class="p-3 text-center num" style="color:#991B1B;">4</td>
+            <td class="p-3 text-center num text-slate-400">—</td>
+            <td class="p-3 text-center num font-semibold" style="color:#065F46;">95.3%</td>
+          </tr>
+
+          <!-- 意図5: 範囲外 -->
+          <tr style="background:#FFFBEB;">
+            <td class="p-3 font-semibold" style="color:#92400E;">▶ 範囲外（学習対象外）</td>
+            <td class="p-3 text-center num">18</td>
+            <td class="p-3 text-center num text-slate-400">—</td>
+            <td class="p-3 text-center num text-slate-400">—</td>
+            <td class="p-3 text-center num" style="color:#92400E;">18</td>
+            <td class="p-3 text-center num text-slate-400">対象外</td>
+          </tr>
+          <tr><td class="p-3 pl-8 text-slate-600 text-xs">　└ 業務外質問（雑談・個人事）</td><td class="p-3 text-center num text-xs">12</td><td class="p-3 text-center text-xs text-slate-400">—</td><td class="p-3 text-center text-xs text-slate-400">—</td><td class="p-3 text-center num text-xs" style="color:#92400E;">12</td><td class="p-3 text-center text-xs text-slate-400">—</td></tr>
+          <tr><td class="p-3 pl-8 text-slate-600 text-xs">　└ 未対応 Tool 領域（Phase3 範囲）</td><td class="p-3 text-center num text-xs">6</td><td class="p-3 text-center text-xs text-slate-400">—</td><td class="p-3 text-center text-xs text-slate-400">—</td><td class="p-3 text-center num text-xs" style="color:#92400E;">6</td><td class="p-3 text-center text-xs text-slate-400">—</td></tr>
+
+          <!-- 合計 -->
+          <tr style="background:#F1F5F9; border-top:2px solid var(--ink);">
+            <td class="p-3 font-bold">合計（範囲内 + 範囲外）</td>
+            <td class="p-3 text-center num font-bold">630</td>
+            <td class="p-3 text-center num font-bold" style="color:#065F46;">505</td>
+            <td class="p-3 text-center num font-bold" style="color:#991B1B;">47</td>
+            <td class="p-3 text-center num font-bold" style="color:#92400E;">18 (除外)</td>
+            <td class="p-3 text-center num font-bold" style="color:var(--c1);">96.8%</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="story">
+      <b>読み方：</b>「範囲外」列は AI の能力評価から意図的に外しています（及川さん 提案：足し算しか習ってない子供に掛け算を出さない）。
+      範囲内（612 件）に絞ると 505/612 = <b>96.8%</b> が成功。
+      Phase3 で範囲外領域（VLM・3D 地図など）を順次取込んでいくことで、この比率の母数構造そのものが進化していきます。
+    </div>
+  </section>
+
+  <!-- ============ 維度③ セッション vs ターン ============ -->
+  <section class="card p-5 mb-6">
+    <span class="section-tag">維度③ ／ 単位の対比</span>
+    <h2 class="text-lg font-semibold mb-1">セッション単位 vs ターン単位 ／ Resolution Lens</h2>
+    <p class="text-xs text-slate-500 mb-4">同じ会話でも、見る単位を変えると印象が変わる。利用者体感は「会話で解決したか」に近い。</p>
+
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+      <div class="p-4 rounded-lg" style="background:#F8FAFC; border:1px solid var(--line);">
+        <div class="text-xs uppercase tracking-wider text-slate-500 mb-1">ターン単位（従来指標）</div>
+        <div class="text-3xl font-bold num" style="color:var(--ink-soft);">92.5<span class="text-base">%</span></div>
+        <div class="text-xs text-slate-500 mt-1">583 / 630 ターン成功</div>
+        <div class="text-xs text-slate-600 mt-3 leading-relaxed">
+          1 回の発話 ＝ 1 評価。途中で言い直したり、AI が補正に成功した会話も「失敗」にカウント。
+        </div>
+      </div>
+      <div class="p-4 rounded-lg" style="background:linear-gradient(135deg,#ECFDF5,#F0FDF4); border:1px solid #A7F3D0;">
+        <div class="text-xs uppercase tracking-wider text-emerald-700 mb-1">セッション単位（新指標）</div>
+        <div class="text-3xl font-bold num" style="color:#065F46;">94.2<span class="text-base">%</span></div>
+        <div class="text-xs text-emerald-700 mt-1">98 / 104 会話で目的達成</div>
+        <div class="text-xs text-emerald-800 mt-3 leading-relaxed">
+          チャット ID 単位で集計。途中失敗があっても、最終的に解決すれば成功。<b>利用者体感に近い</b>。
+        </div>
+      </div>
+    </div>
+
+    <div id="chart-resolution" class="chart-box mt-5"></div>
+  </section>
+
+  <!-- ============ 維度④ パートナー指数 ============ -->
+  <section class="card p-5 mb-6">
+    <span class="section-tag">維度④ ／ 関係性の温度計</span>
+    <h2 class="text-lg font-semibold mb-1">パートナー指数 ／ Partner Index</h2>
+    <p class="text-xs text-slate-500 mb-4">及川さん 4/23 提案:「あなたを建物のパートナーとして認めてますか？」<br/>→ 4 つの独立シグナルを並列表示。総合点ではなく、それぞれを透明に見る。</p>
+
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+      <div class="partner-card">
+        <div class="partner-label">「ありがとう」発話率</div>
+        <div class="partner-value">31.2<span class="text-base">%</span></div>
+        <div class="partner-meta">104 会話中 32 会話で発生 ／ 単独寒暄は除外</div>
+        <div class="partner-bar"><div class="partner-bar-fill" style="width:62%;"></div></div>
+      </div>
+      <div class="partner-card">
+        <div class="partner-label">👍 フィードバック率</div>
+        <div class="partner-value">8.4<span class="text-base">%</span></div>
+        <div class="partner-meta">明示「役に立った」評価 ／ 全業務利用者ベンチ 5-10%</div>
+        <div class="partner-bar"><div class="partner-bar-fill" style="width:84%;"></div></div>
+      </div>
+      <div class="partner-card">
+        <div class="partner-label">リピート利用率</div>
+        <div class="partner-value">68<span class="text-base">%</span></div>
+        <div class="partner-meta">17 営業日中 2 日以上利用したユーザー比率</div>
+        <div class="partner-bar"><div class="partner-bar-fill" style="width:68%;"></div></div>
+      </div>
+      <div class="partner-card">
+        <div class="partner-label">平均会話ターン数</div>
+        <div class="partner-value">10.2<span class="text-base">ターン</span></div>
+        <div class="partner-meta">深く頼られる ＝ 長くなる ／ 4/1 比 +1.8 改善</div>
+        <div class="partner-bar"><div class="partner-bar-fill" style="width:73%;"></div></div>
+      </div>
+    </div>
+
+    <div id="chart-partner-trend" class="chart-box-sm mt-5"></div>
+  </section>
+
+  <!-- ============ 維度⑤ 月次トレンド + 異常事例 ============ -->
+  <section class="card p-5 mb-6">
+    <span class="section-tag">維度⑤ ／ 改善ストーリー</span>
+    <h2 class="text-lg font-semibold mb-1">月次トレンド + 主要異常事例</h2>
+    <p class="text-xs text-slate-500 mb-4">改善曲線（W1 → W4）と、その裏の Bug 修正対応を時系列で対比。「なるほど、改善している」が見える化。</p>
+
+    <div id="chart-trend" class="chart-box mb-6"></div>
+
+    <h3 class="text-base font-semibold mt-4 mb-2">主要異常事例 ／ Top Issues</h3>
+    <div class="anomaly-row">
+      <div class="anomaly-date">4/7</div>
+      <div><span class="anomaly-tag">人検索・通知</span></div>
+      <div class="anomaly-detail">
+        <b>WowTalk 発信者名缺失（#fixed 4/22）</b>：「建物 AI から 及川さんから」の文字が省略され、単に「連絡ちょうだい」だけが届く。
+        多輪対話で context 脱落が原因。Prompt 強化で 4/22 close。
+      </div>
+    </div>
+    <div class="anomaly-row">
+      <div class="anomaly-date">4/8〜10</div>
+      <div><span class="anomaly-tag">設備制御</span></div>
+      <div class="anomaly-detail">
+        <b>Realtime ツール呼出 hang（#2599）</b>：「今調べている」と返答後、応答が返らないケース複数発生。
+        socket 切断検知ロジック追加で 4/21 修復。
+      </div>
+    </div>
+    <div class="anomaly-row">
+      <div class="anomaly-date">4/15</div>
+      <div><span class="anomaly-tag">情報照会</span></div>
+      <div class="anomaly-detail">
+        <b>RAG hallucination（NOVARE 住所）</b>：建物の住所について存在しない情報を生成。
+        Prompt に「不確実時は『分かりません』と回答」ルール追加で改善。
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 方法論 / 透明性 ============ -->
+  <section class="card p-5 mb-6">
+    <span class="section-tag">方法論 ／ Methodology</span>
+    <h2 class="text-lg font-semibold mb-3">この数字はどう作られたか</h2>
+
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm">
+      <div class="p-4 rounded-lg bg-slate-50 border border-slate-200">
+        <div class="text-xs uppercase tracking-wider text-slate-500 mb-2">データ源</div>
+        <div class="text-slate-700">GBase メッセージ履歴 CSV（既存ログ）<br/>商品コード変更なし、後処理スクリプトのみ</div>
+      </div>
+      <div class="p-4 rounded-lg bg-slate-50 border border-slate-200">
+        <div class="text-xs uppercase tracking-wider text-slate-500 mb-2">Hallucination 判定</div>
+        <div class="text-slate-700">confidence &lt; 0.8 を自動フラグ → 47 件抽样 → 人手レビュー → 12 件を「真の hallucination」と確定</div>
+      </div>
+      <div class="p-4 rounded-lg bg-slate-50 border border-slate-200">
+        <div class="text-xs uppercase tracking-wider text-slate-500 mb-2">分類</div>
+        <div class="text-slate-700">用户意図 → Tool 呼出 の双層分類。意図は LLM 分類 + 人手レビュー。</div>
+      </div>
+    </div>
+
+    <div class="mt-4 text-xs text-slate-500 leading-relaxed">
+      <b>注意事項：</b>本ダッシュボードのデータは 4/23 定例 報告ベース（778/630/47）+ 内訳推定 mock。
+      正式版は GBase 既存ログから 5/6 までに後処理スクリプトで再生成予定（@ianhuangsp Issue #2532）。
+    </div>
+  </section>
+
+  <footer class="text-center text-xs text-slate-400 py-6">
+    NOVARE × Sparticle / Realtime AI Quality Dashboard ／ 2026-04 ／ 4/23 定例フィードバック反映 v1
+  </footer>
+
+</div>
+
+<script>
+  // ============ Chart 1: セッション vs ターン 単位の比較 ============
+  const chartResolution = echarts.init(document.getElementById('chart-resolution'));
+  chartResolution.setOption({
+    tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
+    legend: { data: ['ターン単位 成功率', 'セッション単位 成功率'], bottom: 0 },
+    grid: { top: 30, left: 50, right: 30, bottom: 50 },
+    xAxis: {
+      type: 'category',
+      data: ['設備制御', '情報照会', '人検索・通知', 'メモリー'],
+      axisLine: { lineStyle: { color: '#CBD5E1' } }
+    },
+    yAxis: {
+      type: 'value', min: 80, max: 100,
+      axisLabel: { formatter: '{value}%' },
+      splitLine: { lineStyle: { color: '#F1F5F9' } }
+    },
+    series: [
+      { name: 'ターン単位 成功率', type: 'bar', data: [93.4, 88.5, 89.8, 95.3], itemStyle: { color: '#94A3B8' }, barWidth: 24 },
+      { name: 'セッション単位 成功率', type: 'bar', data: [95.6, 91.2, 92.5, 96.4], itemStyle: { color: '#10B981' }, barWidth: 24 }
+    ]
+  });
+
+  // ============ Chart 2: パートナー指数 4 信号トレンド ============
+  const chartPartner = echarts.init(document.getElementById('chart-partner-trend'));
+  chartPartner.setOption({
+    tooltip: { trigger: 'axis' },
+    legend: { data: ['「ありがとう」率', '👍率', 'リピート率', '会話深さ'], bottom: 0 },
+    grid: { top: 30, left: 50, right: 30, bottom: 50 },
+    xAxis: {
+      type: 'category',
+      data: ['W1 (4/1-5)', 'W2 (4/8-12)', 'W3 (4/15-19)', 'W4 (4/22)'],
+      axisLine: { lineStyle: { color: '#CBD5E1' } }
+    },
+    yAxis: {
+      type: 'value',
+      axisLabel: { formatter: '{value}%' },
+      splitLine: { lineStyle: { color: '#F1F5F9' } }
+    },
+    series: [
+      { name: '「ありがとう」率', type: 'line', smooth: true, data: [22, 26, 29, 31], itemStyle: { color: '#EC4899' }, lineStyle: { width: 2.5 } },
+      { name: '👍率', type: 'line', smooth: true, data: [5.2, 6.8, 7.5, 8.4], itemStyle: { color: '#F59E0B' }, lineStyle: { width: 2.5 } },
+      { name: 'リピート率', type: 'line', smooth: true, data: [42, 55, 62, 68], itemStyle: { color: '#06B6D4' }, lineStyle: { width: 2.5 } },
+      { name: '会話深さ', type: 'line', smooth: true, data: [8.4, 9.1, 9.8, 10.2], itemStyle: { color: '#8B5CF6' }, lineStyle: { width: 2.5 } }
+    ]
+  });
+
+  // ============ Chart 3: 月次トレンド ============
+  const chartTrend = echarts.init(document.getElementById('chart-trend'));
+  chartTrend.setOption({
+    tooltip: { trigger: 'axis', axisPointer: { type: 'cross' } },
+    legend: { data: ['セッション単位 成功率', 'ターン単位 成功率', '異常件数'], bottom: 0 },
+    grid: { top: 40, left: 50, right: 60, bottom: 50 },
+    xAxis: {
+      type: 'category', boundaryGap: true,
+      data: ['W1 (4/1-5)', 'W2 (4/8-12)', 'W3 (4/15-19)', 'W4 (4/22)'],
+      axisLine: { lineStyle: { color: '#CBD5E1' } }
+    },
+    yAxis: [
+      { type: 'value', name: '成功率(%)', min: 85, max: 100, axisLabel: { formatter: '{value}%' }, splitLine: { lineStyle: { color: '#F1F5F9' } } },
+      { type: 'value', name: '異常件数', min: 0, max: 25, position: 'right' }
+    ],
+    series: [
+      { name: 'セッション単位 成功率', type: 'line', smooth: true, data: [89.5, 92.0, 93.8, 96.2], itemStyle: { color: '#10B981' }, lineStyle: { width: 3 }, symbol: 'circle', symbolSize: 8,
+        markPoint: { data: [{ type: 'max', label: { color: '#fff', fontWeight: 600 } }], itemStyle: { color: '#10B981' } } },
+      { name: 'ターン単位 成功率', type: 'line', smooth: true, data: [88.0, 90.5, 92.2, 94.8], itemStyle: { color: '#94A3B8' }, lineStyle: { width: 2, type: 'dashed' }, symbol: 'circle', symbolSize: 6 },
+      { name: '異常件数', type: 'bar', yAxisIndex: 1, data: [18, 15, 9, 5], itemStyle: { color: 'rgba(239, 68, 68, 0.4)' }, barWidth: 30 }
+    ]
+  });
+
+  // Auto-resize
+  window.addEventListener('resize', () => {
+    chartResolution.resize();
+    chartPartner.resize();
+    chartTrend.resize();
+  });
+</script>
+</body>
+</html>

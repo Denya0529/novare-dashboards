@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>NOVARE Realtime AI - Dashboards</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+JP:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #F7F8FB;
+    --card: #FFFFFF;
+    --ink: #0F172A;
+    --ink-soft: #475569;
+    --line: #E2E8F0;
+    --c1: #4F46E5;
+    --c2: #06B6D4;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: 'Inter', 'Noto Sans JP', system-ui, -apple-system, 'Hiragino Sans', 'Yu Gothic', sans-serif;
+    -webkit-font-smoothing: antialiased;
+    min-height: 100vh;
+  }
+  .wrap { max-width: 880px; margin: 0 auto; padding: 80px 24px 40px; }
+  .eyebrow { font-size: 0.78rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-soft); font-weight: 600; }
+  h1 { font-size: 2.4rem; font-weight: 800; margin: 8px 0 12px; line-height: 1.15; }
+  .sub { color: var(--ink-soft); font-size: 1.0rem; max-width: 640px; line-height: 1.6; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 40px; }
+  @media (max-width: 720px) { .grid { grid-template-columns: 1fr; } }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    padding: 28px 26px;
+    text-decoration: none;
+    color: inherit;
+    transition: transform .15s ease, border-color .15s ease, box-shadow .15s ease;
+    position: relative;
+    overflow: hidden;
+    display: block;
+  }
+  .card:hover { transform: translateY(-2px); border-color: var(--accent); box-shadow: 0 8px 24px rgba(15,23,42,0.06); }
+  .card::before {
+    content: ''; position: absolute; inset: 0;
+    background: linear-gradient(135deg, var(--accent), transparent 65%);
+    opacity: 0.06; pointer-events: none;
+  }
+  .card.k1 { --accent: var(--c1); }
+  .card.k2 { --accent: var(--c2); }
+  .card-tag { font-size: 0.7rem; letter-spacing: 0.1em; text-transform: uppercase; color: var(--accent); font-weight: 700; }
+  .card-title { font-size: 1.3rem; font-weight: 700; margin: 8px 0 6px; }
+  .card-desc { font-size: 0.9rem; color: var(--ink-soft); line-height: 1.55; }
+  .card-meta { font-size: 0.78rem; color: var(--ink-soft); margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+  .footer { margin-top: 56px; font-size: 0.78rem; color: var(--ink-soft); border-top: 1px solid var(--line); padding-top: 20px; line-height: 1.6; }
+  .footer code { background: #F1F5F9; padding: 1px 6px; border-radius: 4px; font-size: 0.78rem; }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="eyebrow">NOVARE × Sparticle / 2026-04</div>
+    <h1>Realtime AI ダッシュボード</h1>
+    <p class="sub">建物 AI 4 月分の品質と稼働コストを 2 視点で可視化。会話単位 KPI / 意図別正答率 / パートナー指数 / 月次トレンドを横断的に確認できます。</p>
+
+    <div class="grid">
+      <a class="card k1" href="quality-dashboard.html">
+        <div class="card-tag">Quality</div>
+        <div class="card-title">品質ダッシュボード</div>
+        <div class="card-desc">5 つの分析軸（分母クレンジング / 意図 × Tool / セッション vs ターン / パートナー指数 / トレンド）で「なるほど」と言える指標を構築。</div>
+        <div class="card-meta">期間：2026-04-01 〜 04-22 ／ 778 質問 / 630 有効 / 47 異常</div>
+      </a>
+
+      <a class="card k2" href="cost-dashboard.html">
+        <div class="card-tag">Cost</div>
+        <div class="card-title">コストダッシュボード</div>
+        <div class="card-desc">Voice Engine + Reasoning Engine の 2 層トークン課金を日次で追跡。異常日 / 重度利用日のフィルタで月 3〜4 万円の根拠を分解。</div>
+        <div class="card-meta">期間：2026-04-01 〜 04-22 ／ Realtime + LLM 双トークン</div>
+      </a>
+    </div>
+
+    <div class="footer">
+      Data cutoff: 2026-04-22 ／ Source: GBase メッセージ履歴 + Realtime 通話ログ ／
+      Static dashboards by Sparticle Inc.
+    </div>
+  </div>
+</body>
+</html>

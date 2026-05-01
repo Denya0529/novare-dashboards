@@ -1,0 +1,968 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>NOVARE Realtime Cost Dashboard / 2026 年 4 月</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&family=Noto+Sans+JP:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+<style>
+  :root {
+    --bg: #F7F8FB;
+    --card: #FFFFFF;
+    --ink: #0F172A;
+    --ink-soft: #475569;
+    --line: #E2E8F0;
+    --c1: #4F46E5;
+    --c2: #06B6D4;
+    --c3: #F59E0B;
+    --c4: #EC4899;
+    --c5: #10B981;
+    --c6: #8B5CF6;
+    --c7: #EF4444;
+  }
+  html, body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: 'Inter', 'Noto Sans JP', system-ui, -apple-system, 'Hiragino Sans', 'Yu Gothic', sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .num { font-family: 'JetBrains Mono', ui-monospace, monospace; font-feature-settings: 'tnum' 1; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    box-shadow: 0 1px 2px rgba(15,23,42,0.04);
+  }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 6px 12px;
+    border-radius: 999px;
+    background: #fff;
+    border: 1px solid var(--line);
+    font-size: 0.8rem;
+    color: var(--ink-soft);
+    cursor: pointer;
+    user-select: none;
+    transition: all .15s ease;
+  }
+  .pill:hover { border-color: #94A3B8; color: var(--ink); }
+  .pill.active {
+    background: var(--ink);
+    color: #fff;
+    border-color: var(--ink);
+  }
+  .pill.active.c1 { background: var(--c1); border-color: var(--c1); }
+  .pill.active.c2 { background: var(--c2); border-color: var(--c2); }
+  .pill.active.c3 { background: var(--c3); border-color: var(--c3); }
+  .pill.active.c4 { background: var(--c4); border-color: var(--c4); }
+  .pill.active.c5 { background: var(--c5); border-color: var(--c5); }
+  .pill.active.c6 { background: var(--c6); border-color: var(--c6); }
+  .pill.outlier-pill.active {
+    background: rgba(239,68,68,0.10);
+    border-color: rgba(239,68,68,0.40);
+    color: #DC2626;
+  }
+  .pill.highlight-pill.active {
+    background: rgba(139,92,246,0.10);
+    border-color: rgba(139,92,246,0.40);
+    color: #7C3AED;
+  }
+  .kpi-card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 18px 20px;
+    position: relative;
+    overflow: hidden;
+  }
+  .kpi-card::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(135deg, var(--accent), transparent 60%);
+    opacity: 0.08;
+    pointer-events: none;
+  }
+  .kpi-card.k1 { --accent: var(--c1); }
+  .kpi-card.k2 { --accent: var(--c2); }
+  .kpi-card.k3 { --accent: var(--c3); }
+  .kpi-card.k4 { --accent: var(--c5); }
+  .kpi-label { font-size: 0.78rem; color: var(--ink-soft); letter-spacing: 0.04em; text-transform: uppercase; }
+  .kpi-value { font-size: 2.1rem; font-weight: 700; line-height: 1.1; margin-top: 6px; }
+  .kpi-sub { font-size: 0.75rem; color: var(--ink-soft); margin-top: 6px; }
+
+  .chart-box { height: 380px; }
+  .chart-box-sm { height: 320px; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+  th, td { padding: 10px 12px; text-align: right; border-bottom: 1px solid var(--line); }
+  th:first-child, td:first-child { text-align: left; }
+  thead th {
+    font-weight: 600;
+    color: var(--ink-soft);
+    cursor: pointer;
+    user-select: none;
+    background: #F9FAFB;
+    position: sticky; top: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  thead th:hover { color: var(--ink); }
+  tbody tr:hover { background: #F9FAFB; }
+  tbody tr.outlier { background: #FEF2F2; }
+  tbody tr.outlier:hover { background: #FEE2E2; }
+  tbody tr.highlight { background: #F5F3FF; }
+  tbody tr.highlight:hover { background: #EDE9FE; }
+  tbody tr.weekend { background: #F8FAFC; color: #94A3B8; }
+  tbody tr.weekend:hover { background: #F1F5F9; }
+  .badge {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: #FEF2F2;
+    color: var(--c7);
+    font-size: 0.7rem;
+    font-weight: 600;
+    margin-left: 6px;
+  }
+  .badge-hl {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: #F5F3FF;
+    color: var(--c6);
+    font-size: 0.7rem;
+    font-weight: 600;
+    margin-left: 6px;
+  }
+  .badge-week {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: #F1F5F9;
+    color: #64748B;
+    font-size: 0.7rem;
+    font-weight: 500;
+    margin-left: 6px;
+  }
+
+  select.np {
+    appearance: none;
+    -webkit-appearance: none;
+    padding: 6px 32px 6px 12px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: #fff url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'><path fill='%2364748B' d='M6 8L2 4h8z'/></svg>") right 10px center no-repeat;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.85rem;
+    color: var(--ink);
+    cursor: pointer;
+    transition: border-color .15s;
+  }
+  select.np:hover { border-color: #94A3B8; }
+  select.np:focus { outline: none; border-color: var(--c1); }
+
+  .legend-dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+
+  .anomaly-row {
+    display: grid;
+    grid-template-columns: 80px 1fr;
+    gap: 16px;
+    padding: 10px 0;
+    border-bottom: 1px dashed var(--line);
+    align-items: start;
+  }
+  .anomaly-row:last-child { border-bottom: none; }
+  .anomaly-date {
+    font-family: 'JetBrains Mono', monospace;
+    font-weight: 600;
+    color: var(--c7);
+  }
+  .anomaly-detail { font-size: 0.85rem; color: var(--ink-soft); line-height: 1.55; }
+  .anomaly-detail b { color: var(--ink); font-weight: 600; }
+
+  @media (max-width: 768px) {
+    .chart-box { height: 320px; }
+    .kpi-value { font-size: 1.6rem; }
+  }
+</style>
+</head>
+<body class="min-h-screen">
+<div class="max-w-[1400px] mx-auto px-6 py-8">
+
+  <header class="mb-6">
+    <div class="flex items-end justify-between flex-wrap gap-3">
+      <div>
+        <div class="text-xs tracking-widest uppercase text-slate-500 mb-1">NOVARE × Sparticle / Realtime API</div>
+        <h1 class="text-3xl font-bold leading-tight">Realtime Cost Dashboard</h1>
+        <p class="text-slate-500 mt-1">2026年4月1日 〜 4月30日 ／ 稼働実績 21 営業日 ／ OpenAI Realtime Voice API</p>
+      </div>
+      <div class="flex items-center gap-2">
+        <span class="pill active c1" id="currency-usd">USD</span>
+        <span class="pill" id="currency-jpy">JPY (× <span id="rate">157</span>)</span>
+      </div>
+    </div>
+  </header>
+
+  <section class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+    <div class="kpi-card k1">
+      <div class="kpi-label">累計コスト / Total Cost</div>
+      <div class="kpi-value num"><span id="kpi-cost">$36.62</span></div>
+      <div class="kpi-sub">営業日平均 <span class="num" id="kpi-cost-avg">$1.74</span> ／ Session 単価 <span class="num" id="kpi-cost-per-sess">$0.256</span></div>
+    </div>
+    <div class="kpi-card k2">
+      <div class="kpi-label">Sessions</div>
+      <div class="kpi-value num">143</div>
+      <div class="kpi-sub">営業日平均 <span class="num">6.8</span> ／ 最大 <span class="num">22</span>（4/10）</div>
+    </div>
+    <div class="kpi-card k3">
+      <div class="kpi-label">Turns / 総ターン数</div>
+      <div class="kpi-value num">1,455</div>
+      <div class="kpi-sub">営業日平均 <span class="num">69.3</span> ／ Turn / Session <span class="num">10.2</span></div>
+    </div>
+    <div class="kpi-card k4">
+      <div class="kpi-label">Token 総量</div>
+      <div class="kpi-value num">12.91M</div>
+      <div class="kpi-sub">Cached <span class="num">10.22M</span>（79.2%）／ Out Audio <span class="num">178K</span></div>
+    </div>
+  </section>
+
+  <section class="card p-5 mb-6">
+    <div class="flex items-center justify-between flex-wrap gap-4">
+      <div class="flex items-center gap-2 flex-wrap">
+        <span class="text-xs uppercase tracking-wider text-slate-500 mr-1">指標</span>
+        <span class="pill active c1" data-metric="cost">コスト (USD)</span>
+        <span class="pill c2" data-metric="sessions">Sessions</span>
+        <span class="pill c3" data-metric="turns">Turns</span>
+        <span class="pill" data-metric="duration">通話時間 (分)</span>
+        <span class="pill" data-metric="tokens">Tokens</span>
+      </div>
+      <div class="flex items-center gap-2 flex-wrap">
+        <span class="text-xs uppercase tracking-wider text-slate-500 mr-1">日のタイプ</span>
+        <span class="pill outlier-pill active" id="show-outlier">異常 (hang の疑い)</span>
+        <span class="pill highlight-pill active" id="show-highlight">重度利用日</span>
+      </div>
+    </div>
+    <div class="mt-4 flex items-center gap-3 flex-wrap">
+      <span class="text-xs uppercase tracking-wider text-slate-500">期間</span>
+      <select id="dateStart" class="np"></select>
+      <span class="text-slate-400 text-sm">〜</span>
+      <select id="dateEnd" class="np"></select>
+      <button id="dateReset" class="pill" style="border-color:var(--c1); color:var(--c1);">全期間にリセット</button>
+    </div>
+    <div class="mt-4 flex items-center gap-2 flex-wrap">
+      <span class="text-xs uppercase tracking-wider text-slate-500 mr-1">Token 種別<span class="text-[10px] text-slate-400 ml-1 normal-case">（下の「Token 構成」グラフに反映）</span></span>
+      <span class="pill active c1" data-token="inText">In Text</span>
+      <span class="pill active c4" data-token="inAudio">In Audio</span>
+      <span class="pill active c6" data-token="cached">Cached</span>
+      <span class="pill active c5" data-token="outText">Out Text</span>
+      <span class="pill active c3" data-token="outAudio">Out Audio</span>
+    </div>
+  </section>
+
+  <section class="card p-5 mb-6" id="anomaly-card">
+    <div class="flex items-center justify-between mb-3">
+      <div>
+        <h2 class="text-lg font-semibold">ハイライト日メモ ／ Special Day Details</h2>
+        <p class="text-xs text-slate-500 mt-1">3 段階分類：<span style="color:var(--c7);font-weight:600;">●異常 (hang の疑い)</span>＝1 Session あたり Duration &gt; 60 分／<span style="color:var(--c6);font-weight:600;">●重度利用日</span>＝Cost &gt; $4 かつ (Turns/Session &gt; 15 または Sessions ≥ 20)／その他は通常日。</p>
+        <p class="text-xs mt-2 px-3 py-2 rounded-md" style="background:#EEF2FF; color:#3730A3; border:1px solid #C7D2FE;">
+          <b>コスト = Token 使用量に連動</b> ／ 接続時間（Duration）とは直接連動しない。
+          接続が維持されていても、音声・テキストのやり取りが発生しなければ Token は流れず、課金も発生しない。
+          実例：4/8 は Duration 1346.5 分（4/2 の 6.7 倍）に対し、Cost は $1.17（4/2 の 0.2 倍）。
+        </p>
+      </div>
+    </div>
+
+    <div class="mt-4">
+      <div class="text-xs uppercase tracking-wider mb-2" style="color:var(--c7); font-weight:600;">● 異常 (hang の疑い) — 1 件</div>
+      <div class="anomaly-row">
+        <div class="anomaly-date">4/8 (水)</div>
+        <div class="anomaly-detail">
+          Sessions <b>6</b> ／ Duration <b>1346.5 分</b>（<b>1 Session あたり 224.4 分 ≒ 3.7 時間</b>）／ Cost <b>$1.17</b>。
+          重度の hang。1 つの Session がブラウザタブのまま放置され Realtime 接続が維持されたケースに合致。
+          Token と Cost 自体は通常範囲のため、課金より <b>監視の見直し対象</b>。修復後（4/21〜）は再発なし。
+        </div>
+      </div>
+    </div>
+
+    <div class="mt-5">
+      <div class="text-xs uppercase tracking-wider mb-2" style="color:var(--c6); font-weight:600;">● 重度利用日 (集中テスト・高負荷) — 2 件</div>
+      <div class="anomaly-row" style="border-left: 3px solid var(--c6); padding-left: 12px; background:#FAFAFF; border-radius: 4px;">
+        <div class="anomaly-date" style="color:var(--c6);">4/2 (木)</div>
+        <div class="anomaly-detail">
+          Sessions <b>11</b> ／ Turns <b>217</b>（<b>1 Session あたり 19.7 turn</b>、4 月最高）／ Cost <b>$5.75</b>（4 月最高、月総額の 15.7%）。
+          <b style="color:var(--c6);">お客様による重度テスト日と推定。</b>
+          In Audio <b>22.5 万 Token</b>（4 月平均の 7.7 倍、他高消費日の 3.7〜5 倍）／ Out Audio <b>3.1 万</b>（同 3.6 倍）。
+          1 Session あたり Duration 18.3 分は通常範囲（hang ではない）。
+          推定シナリオ：4/1 新年度開始 + 湯原執行役員着任 → 4/2 に役員・部長クラス向けの正式デモおよび本格的な使用感テストが行われた可能性が高い。
+          Token 総量は 1.08M（4/10 の半分）でも音声 Token 比率が突出して高いため Cost は最大に。
+        </div>
+      </div>
+      <div class="anomaly-row" style="border-left: 3px solid var(--c6); padding-left: 12px; background:#FAFAFF; border-radius: 4px; margin-top: 8px;">
+        <div class="anomaly-date" style="color:var(--c6);">4/10 (金)</div>
+        <div class="anomaly-detail">
+          Sessions <b>22</b>（4 月最多）／ Turns <b>230</b>（4 月最多）／ Cost <b>$5.13</b>。
+          社内見学デモ日と重なるトラフィック集中。1 Session あたり 10.5 turn / 34.2 分は通常範囲、hang ではない。
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card p-5 mb-6">
+    <div class="flex items-center justify-between mb-3">
+      <div>
+        <h2 class="text-lg font-semibold">日次推移 / コスト × セッション量</h2>
+        <p class="text-xs text-slate-500 mt-1">左軸：選択指標 ／ 右軸：Sessions / Turns ／ 下部スライダーで期間ズーム可 ／ 土日祝は値 0</p>
+      </div>
+    </div>
+    <div id="chart-main" class="chart-box"></div>
+  </section>
+
+  <section class="card p-5 mb-6">
+    <div class="flex items-center justify-between mb-3 flex-wrap gap-2">
+      <div>
+        <h2 class="text-lg font-semibold">Token 構成 / 日次</h2>
+        <p class="text-xs text-slate-500 mt-1">5 種類の Token 使用量を日次で積み上げ表示 ／ 単位：千 Token (k) ／ 上の「Token 種別」フィルターで表示切替</p>
+      </div>
+      <div class="flex items-center gap-2">
+        <span class="pill active" data-stackmode="absolute">実数</span>
+        <span class="pill" data-stackmode="percent">割合</span>
+      </div>
+    </div>
+    <div id="chart-token" class="chart-box"></div>
+  </section>
+
+  <section class="grid grid-cols-1 lg:grid-cols-5 gap-4 mb-6">
+    <div class="card p-5 lg:col-span-2">
+      <h2 class="text-lg font-semibold mb-1">Token 構成（合計）</h2>
+      <p class="text-xs text-slate-500 mb-2">4 月累計 12.91M Token</p>
+      <div id="chart-pie" class="chart-box-sm"></div>
+    </div>
+    <div class="card p-5 lg:col-span-3">
+      <div class="flex items-center justify-between mb-2 flex-wrap">
+        <div>
+          <h2 class="text-lg font-semibold">相関分析 / Sessions × Cost</h2>
+          <p class="text-xs text-slate-500 mt-1">バブルサイズ = Turns ／ 赤色 = 異常日</p>
+        </div>
+        <div class="flex items-center gap-3 text-xs text-slate-500">
+          <span><span class="legend-dot" style="background:var(--c1)"></span> 通常日</span>
+          <span><span class="legend-dot" style="background:var(--c7)"></span> 異常日</span>
+        </div>
+      </div>
+      <div id="chart-scatter" class="chart-box-sm"></div>
+    </div>
+  </section>
+
+  <section class="card p-5 mb-6 overflow-hidden">
+    <div class="flex items-center justify-between mb-3">
+      <h2 class="text-lg font-semibold">明細テーブル（列ヘッダクリックで並び替え）</h2>
+      <div class="text-xs text-slate-500"><span id="table-count">21</span> 件</div>
+    </div>
+    <div class="overflow-x-auto" style="max-height: 540px;">
+      <table>
+        <thead>
+          <tr>
+            <th data-sort="date">日付</th>
+            <th data-sort="sessions">Sessions</th>
+            <th data-sort="turns">Turns</th>
+            <th data-sort="duration">Duration (分)</th>
+            <th data-sort="totalTokens">Total Tokens</th>
+            <th data-sort="inText">In Text</th>
+            <th data-sort="inAudio">In Audio</th>
+            <th data-sort="cached">Cached</th>
+            <th data-sort="outText">Out Text</th>
+            <th data-sort="outAudio">Out Audio</th>
+            <th data-sort="cost">Cost (USD)</th>
+          </tr>
+        </thead>
+        <tbody id="data-tbody"></tbody>
+        <tfoot>
+          <tr class="font-semibold" style="background:#F1F5F9;">
+            <td>合計</td>
+            <td class="num" id="sum-sessions">143</td>
+            <td class="num" id="sum-turns">1,455</td>
+            <td class="num" id="sum-duration">3,140.7</td>
+            <td class="num" id="sum-totalTokens">12,909,299</td>
+            <td class="num" id="sum-inText">12,054,911</td>
+            <td class="num" id="sum-inAudio">609,646</td>
+            <td class="num" id="sum-cached">10,221,696</td>
+            <td class="num" id="sum-outText">66,628</td>
+            <td class="num" id="sum-outAudio">178,114</td>
+            <td class="num" id="sum-cost">$36.62</td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+  </section>
+
+  <footer class="text-xs text-slate-400 text-center pb-6">
+    <div>データソース：OpenAI Realtime API 課金記録 ／ 2026-04-01 〜 2026-04-30</div>
+    <div class="mt-1">Generated by NOVARE Cost Dashboard ／ Built with ECharts &amp; Tailwind</div>
+  </footer>
+</div>
+
+<script>
+// ============== Data (実績21営業日 + 土日祝0補完で29日連続) ==============
+const ACTIVE = [
+  { date:'4/1',  dow:'水', sessions:2,  turns:21,  duration:31.4,   totalTokens:155586,  inText:143362,  inAudio:6295,   cached:103808,  outText:1516, outAudio:4413,  cost:0.6515 },
+  { date:'4/2',  dow:'木', sessions:11, turns:217, duration:201.4,  totalTokens:1079365, inText:813549,  inAudio:224714, cached:796544,  outText:10140,outAudio:30962, cost:5.7487 },
+  { date:'4/3',  dow:'金', sessions:5,  turns:36,  duration:23.3,   totalTokens:158439,  inText:144133,  inAudio:6639,   cached:100672,  outText:2055, outAudio:5612,  cost:0.7988 },
+  { date:'4/6',  dow:'月', sessions:2,  turns:9,   duration:2.7,    totalTokens:68337,   inText:65517,   inAudio:1526,   cached:48256,   outText:389,  outAudio:905,   cost:0.1991 },
+  { date:'4/7',  dow:'火', sessions:8,  turns:96,  duration:42.9,   totalTokens:874065,  inText:824371,  inAudio:37476,  cached:766976,  outText:3884, outAudio:8334,  cost:2.0116 },
+  { date:'4/8',  dow:'水', sessions:6,  turns:45,  duration:1346.5, totalTokens:430150,  inText:408900,  inAudio:12041,  cached:348544,  outText:2529, outAudio:6680,  cost:1.1712 },
+  { date:'4/9',  dow:'木', sessions:6,  turns:48,  duration:13.3,   totalTokens:583754,  inText:565102,  inAudio:10034,  cached:458688,  outText:2413, outAudio:6205,  cost:1.2987 },
+  { date:'4/10', dow:'金', sessions:22, turns:230, duration:752.7,  totalTokens:2200614, inText:2109072, inAudio:59156,  cached:1762304, outText:9836, outAudio:22550, cost:5.1270 },
+  { date:'4/13', dow:'月', sessions:8,  turns:22,  duration:25.9,   totalTokens:254023,  inText:249606,  inAudio:1335,   cached:93696,   outText:869,  outAudio:2213,  cost:0.8589 },
+  { date:'4/14', dow:'火', sessions:2,  turns:4,   duration:3.4,    totalTokens:34550,   inText:33680,   inAudio:240,    cached:16448,   outText:158,  outAudio:472,   cost:0.1155 },
+  { date:'4/15', dow:'水', sessions:4,  turns:42,  duration:10.2,   totalTokens:379947,  inText:352419,  inAudio:22825,  cached:318656,  outText:1403, outAudio:3300,  cost:1.0761 },
+  { date:'4/16', dow:'木', sessions:11, turns:100, duration:59.8,   totalTokens:1101552, inText:1036159, inAudio:44090,  cached:919872,  outText:4856, outAudio:16447, cost:2.9365 },
+  { date:'4/17', dow:'金', sessions:8,  turns:72,  duration:72.5,   totalTokens:630896,  inText:600469,  inAudio:18310,  cached:489088,  outText:3286, outAudio:8831,  cost:1.7089 },
+  { date:'4/20', dow:'月', sessions:4,  turns:28,  duration:40.6,   totalTokens:234495,  inText:226014,  inAudio:3726,   cached:167232,  outText:1336, outAudio:3419,  cost:0.6493 },
+  { date:'4/21', dow:'火', sessions:5,  turns:109, duration:94.8,   totalTokens:1088248, inText:1009632, inAudio:61461,  cached:963840,  outText:4664, outAudio:12491, cost:2.7600 },
+  { date:'4/22', dow:'水', sessions:9,  turns:38,  duration:25.3,   totalTokens:371455,  inText:358683,  inAudio:6256,   cached:237632,  outText:1719, outAudio:4797,  cost:1.1116 },
+  { date:'4/23', dow:'木', sessions:9,  turns:106, duration:36.3,   totalTokens:1127733, inText:1082222, inAudio:29152,  cached:880896,  outText:4716, outAudio:11643, cost:2.8266 },
+  { date:'4/24', dow:'金', sessions:4,  turns:52,  duration:27.4,   totalTokens:425966,  inText:399440,  inAudio:16680,  cached:352320,  outText:2528, outAudio:7318,  cost:1.3465 },
+  { date:'4/27', dow:'月', sessions:4,  turns:30,  duration:45.4,   totalTokens:293503,  inText:283233,  inAudio:5545,   cached:264256,  outText:1371, outAudio:3354,  cost:0.5878 },
+  { date:'4/28', dow:'火', sessions:6,  turns:110, duration:178.6,  totalTokens:1003007, inText:951223,  inAudio:34480,  cached:845952,  outText:4889, outAudio:12415, cost:2.4525 },
+  { date:'4/29', dow:'水', sessions:7,  turns:40,  duration:106.3,  totalTokens:413614,  inText:398125,  inAudio:7665,   cached:286016,  outText:2071, outAudio:5753,  cost:1.1803 }
+];
+// 土日（4 月の休業日: 4/4, 4/5, 4/11, 4/12, 4/18, 4/19, 4/25, 4/26）を 0 で補完
+const WEEKEND_DATES = [
+  { date:'4/4',  dow:'土' }, { date:'4/5',  dow:'日' },
+  { date:'4/11', dow:'土' }, { date:'4/12', dow:'日' },
+  { date:'4/18', dow:'土' }, { date:'4/19', dow:'日' },
+  { date:'4/25', dow:'土' }, { date:'4/26', dow:'日' }
+];
+// 平日だが稼働実績なし（Excel 抜け = 0 件）
+const NODATA_WEEKDAYS = [
+  { date:'4/30', dow:'木' }
+];
+const ZERO_FIELDS = ['sessions','turns','duration','totalTokens','inText','inAudio','cached','outText','outAudio','cost'];
+const RAW = [];
+const startDay = 1, endDay = 30;
+for (let d = startDay; d <= endDay; d++) {
+  const key = '4/' + d;
+  const found = ACTIVE.find(x => x.date === key);
+  if (found) {
+    RAW.push({ ...found, isWeekend: false, isNoData: false });
+  } else {
+    const wk = WEEKEND_DATES.find(x => x.date === key);
+    const nd = NODATA_WEEKDAYS.find(x => x.date === key);
+    const dow = wk ? wk.dow : (nd ? nd.dow : '-');
+    const o = { date: key, dow, isWeekend: !!wk, isNoData: true };
+    ZERO_FIELDS.forEach(f => o[f] = 0);
+    RAW.push(o);
+  }
+}
+
+const COLORS = {
+  c1:'#4F46E5', c2:'#06B6D4', c3:'#F59E0B', c4:'#EC4899',
+  c5:'#10B981', c6:'#8B5CF6', c7:'#EF4444', ink:'#0F172A', soft:'#475569', line:'#E2E8F0'
+};
+
+const TOKEN_DEFS = [
+  { key:'inText',   name:'In Text',   color: COLORS.c1 },
+  { key:'inAudio',  name:'In Audio',  color: COLORS.c4 },
+  { key:'cached',   name:'Cached',    color: COLORS.c6 },
+  { key:'outText',  name:'Out Text',  color: COLORS.c5 },
+  { key:'outAudio', name:'Out Audio', color: COLORS.c3 }
+];
+
+// 3 段階カテゴリ判定
+//   outlier   : hang の疑い（1 Session あたり Duration > 60 分）
+//   highlight : 深度対話・重度テスト日（Cost > $4 かつ (turns/sess > 15 OR sessions >= 20)）
+//                — Cost 閾値を加えることで「軽度の深度日」を除外、本当に突出した日のみ抽出
+//   normal    : 通常日
+const HANG_PER_SESSION = 60;
+const HEAVY_TURNS_PER_SESSION = 15;
+const HEAVY_SESSIONS = 20;
+const HEAVY_COST = 4;
+function categoryOf(d) {
+  if (d.isNoData || !d.sessions) return 'normal';
+  const dPerSess = d.duration / d.sessions;
+  const tPerSess = d.turns / d.sessions;
+  if (dPerSess > HANG_PER_SESSION) return 'outlier';
+  if (d.cost > HEAVY_COST &&
+      (tPerSess > HEAVY_TURNS_PER_SESSION || d.sessions >= HEAVY_SESSIONS)) {
+    return 'highlight';
+  }
+  return 'normal';
+}
+const isOutlier = d => categoryOf(d) === 'outlier';
+const isHighlight = d => categoryOf(d) === 'highlight';
+
+// ============== State ==============
+const state = {
+  metric: 'cost',
+  showOutlier: true,
+  showHighlight: true,
+  rangeStart: 0,
+  rangeEnd: RAW.length - 1,
+  tokenTypes: new Set(['inText','inAudio','cached','outText','outAudio']),
+  stackMode: 'absolute',
+  currency: 'USD',
+  rate: 157,
+  sortKey: 'date',
+  sortAsc: true
+};
+
+const filtered = () => RAW.slice(state.rangeStart, state.rangeEnd + 1);
+const filteredActive = () => filtered().filter(d => !d.isNoData);
+
+// ============== Charts ==============
+const chartMain    = echarts.init(document.getElementById('chart-main'));
+const chartToken   = echarts.init(document.getElementById('chart-token'));
+const chartPie     = echarts.init(document.getElementById('chart-pie'));
+const chartScatter = echarts.init(document.getElementById('chart-scatter'));
+
+window.addEventListener('resize', () => {
+  [chartMain, chartToken, chartPie, chartScatter].forEach(c => c.resize());
+});
+
+function fmtCurrency(v) {
+  if (state.currency === 'USD') return '$' + v.toFixed(2);
+  return '¥' + Math.round(v * state.rate).toLocaleString();
+}
+
+function dateLabel(d) { return d.date + (d.dow ? '(' + d.dow + ')' : ''); }
+
+function renderMain() {
+  const data = filtered();
+  const labels = data.map(dateLabel);
+  const cost = data.map(d => +d.cost.toFixed(4));
+  const sessions = data.map(d => d.sessions);
+  const turns = data.map(d => d.turns);
+  const duration = data.map(d => +d.duration.toFixed(1));
+  const tokens = data.map(d => +(d.totalTokens / 1000).toFixed(1));
+
+  const metricMap = {
+    cost: { name:'コスト (USD)', data: cost, color: COLORS.c1 },
+    sessions: { name:'Sessions', data: sessions, color: COLORS.c2 },
+    turns: { name:'Turns', data: turns, color: COLORS.c3 },
+    duration: { name:'通話時間 (分)', data: duration, color: COLORS.c4 },
+    tokens: { name:'Tokens (k)', data: tokens, color: COLORS.c6 }
+  };
+  const main = metricMap[state.metric];
+
+  // 異常マーク + 週末灰色帯
+  const markPoints = state.showOutlier
+    ? data.map((d, i) => isOutlier(d) ? {
+        xAxis: i, value: '!',
+        itemStyle: { color: COLORS.c7 },
+        symbol: 'pin', symbolSize: 32
+      } : null).filter(Boolean)
+    : [];
+
+  const weekendAreas = data
+    .map((d, i) => d.isWeekend ? [{ xAxis: labels[i] }, { xAxis: labels[i] }] : null)
+    .filter(Boolean);
+
+  // 主指標バーは異常日と通常日で色分け
+  const mainBarData = data.map(d => {
+    const v = state.metric === 'cost' ? +d.cost.toFixed(4)
+            : state.metric === 'sessions' ? d.sessions
+            : state.metric === 'turns' ? d.turns
+            : state.metric === 'duration' ? +d.duration.toFixed(1)
+            : +(d.totalTokens / 1000).toFixed(1);
+    if (state.showOutlier && isOutlier(d)) {
+      return { value: v, itemStyle: { color: COLORS.c7, borderRadius: [6,6,0,0] } };
+    }
+    if (state.showHighlight && isHighlight(d)) {
+      return { value: v, itemStyle: { color: COLORS.c6, borderRadius: [6,6,0,0] } };
+    }
+    if (d.isNoData) {
+      return { value: v, itemStyle: { color: '#CBD5E1', borderRadius: [6,6,0,0], opacity: 0.5 } };
+    }
+    return { value: v, itemStyle: { color: main.color, borderRadius: [6,6,0,0] } };
+  });
+
+  chartMain.setOption({
+    grid: { left: 64, right: 70, top: 80, bottom: 70 },
+    tooltip: {
+      trigger: 'axis',
+      axisPointer: { type: 'shadow' },
+      backgroundColor: 'rgba(15,23,42,0.96)',
+      borderWidth: 0,
+      textStyle: { color: '#fff', fontSize: 12 },
+      formatter: (ps) => {
+        const i = ps[0].dataIndex;
+        const d = data[i];
+        let tag = '';
+        if (isOutlier(d)) tag = `<span style="color:${COLORS.c7};font-weight:600;">[異常 (hang)]</span>`;
+        else if (isHighlight(d)) tag = `<span style="color:${COLORS.c6};font-weight:600;">[重度利用]</span>`;
+        else if (d.isWeekend) tag = `<span style="color:#94A3B8;">[週末]</span>`;
+        else if (d.isNoData) tag = `<span style="color:#94A3B8;">[稼働なし]</span>`;
+        return `<div style="font-weight:600;margin-bottom:6px;">${dateLabel(d)} ${tag}</div>` +
+          ps.map(p => `<div style="display:flex;justify-content:space-between;gap:18px;">
+            <span><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${p.color};margin-right:6px;"></span>${p.seriesName}</span>
+            <span style="font-family:monospace;">${(typeof p.value === 'object' ? p.value.value : p.value)}</span></div>`).join('') +
+          (d.isNoData ? '' :
+          `<div style="margin-top:6px;border-top:1px solid #334155;padding-top:6px;font-size:11px;color:#94A3B8;">
+            ${d.sessions} sess ／ ${d.turns} turns ／ ${d.duration.toFixed(1)} 分 ／ $${d.cost.toFixed(2)}
+          </div>`);
+      }
+    },
+    legend: { top: 8, left: 'center', textStyle: { color: COLORS.soft, fontSize: 12 }, itemGap: 18 },
+    xAxis: {
+      type: 'category', data: labels,
+      axisLine: { lineStyle: { color: COLORS.line } },
+      axisLabel: { color: COLORS.soft, fontFamily:'JetBrains Mono', interval: 0, rotate: 45, fontSize: 10 },
+      axisTick: { show: false }
+    },
+    yAxis: [
+      {
+        type: 'value', name: main.name, position:'left',
+        nameGap: 14, nameLocation:'end',
+        splitLine: { lineStyle: { color: COLORS.line, type:'dashed' } },
+        axisLabel: { color: COLORS.soft, fontFamily:'JetBrains Mono' },
+        nameTextStyle: { color: COLORS.soft, fontSize: 11, align:'left', padding:[0,0,0,-8] }
+      },
+      {
+        type: 'value', name: 'Sessions / Turns', position:'right',
+        nameGap: 14, nameLocation:'end',
+        splitLine: { show: false },
+        axisLabel: { color: COLORS.soft, fontFamily:'JetBrains Mono' },
+        nameTextStyle: { color: COLORS.soft, fontSize: 11, align:'right', padding:[0,-8,0,0] }
+      }
+    ],
+    dataZoom: [
+      { type:'inside', start:0, end:100 },
+      { type:'slider', height:18, bottom:8, borderColor:'transparent', backgroundColor:'#F1F5F9',
+        fillerColor:'rgba(79,70,229,0.18)', handleStyle:{ color: COLORS.c1 },
+        textStyle:{ color: COLORS.soft, fontSize: 10 } }
+    ],
+    series: [
+      {
+        name: main.name, type: 'bar', data: mainBarData,
+        yAxisIndex: 0,
+        markPoint: { data: markPoints, label: { show:false } }
+      },
+      {
+        name: 'Sessions', type: 'line', data: sessions,
+        yAxisIndex: 1, smooth: true, symbol:'circle', symbolSize: 7,
+        connectNulls: false,
+        lineStyle: { color: COLORS.c2, width: 2 },
+        itemStyle: { color: COLORS.c2, borderColor:'#fff', borderWidth: 2 }
+      },
+      {
+        name: 'Turns', type: 'line', data: turns,
+        yAxisIndex: 1, smooth: true, symbol:'circle', symbolSize: 6,
+        connectNulls: false,
+        lineStyle: { color: COLORS.c3, width: 2, type:'dashed' },
+        itemStyle: { color: COLORS.c3, borderColor:'#fff', borderWidth: 2 }
+      }
+    ]
+  }, true);
+}
+
+function renderToken() {
+  const data = filtered();
+  const labels = data.map(dateLabel);
+  const series = TOKEN_DEFS
+    .filter(t => state.tokenTypes.has(t.key))
+    .map(t => {
+      const raw = data.map(d => d[t.key] / 1000);
+      let arr;
+      if (state.stackMode === 'percent') {
+        arr = raw.map((v, i) => {
+          const total = TOKEN_DEFS
+            .filter(tt => state.tokenTypes.has(tt.key))
+            .reduce((s, tt) => s + data[i][tt.key] / 1000, 0);
+          return total ? +((v/total)*100).toFixed(2) : 0;
+        });
+      } else {
+        arr = raw.map(v => +v.toFixed(1));
+      }
+      return {
+        name: t.name, type: 'bar', stack: 'tk', data: arr,
+        itemStyle: { color: t.color, borderRadius: [4,4,0,0] }
+      };
+    });
+
+  chartToken.setOption({
+    grid: { left: 64, right: 32, top: 50, bottom: 70 },
+    tooltip: {
+      trigger: 'axis',
+      axisPointer: { type: 'shadow' },
+      backgroundColor: 'rgba(15,23,42,0.96)',
+      borderWidth: 0,
+      textStyle: { color: '#fff' },
+      valueFormatter: v => state.stackMode === 'percent' ? v + '%' : v.toLocaleString() + ' k'
+    },
+    legend: { top: 10, textStyle: { color: COLORS.soft }, itemGap: 14 },
+    xAxis: {
+      type: 'category', data: labels,
+      axisLine: { lineStyle: { color: COLORS.line } },
+      axisLabel: { color: COLORS.soft, fontFamily:'JetBrains Mono', interval: 0, rotate: 45, fontSize: 10 },
+      axisTick: { show: false }
+    },
+    yAxis: {
+      type: 'value',
+      max: state.stackMode === 'percent' ? 100 : null,
+      splitLine: { lineStyle: { color: COLORS.line, type:'dashed' } },
+      axisLabel: {
+        color: COLORS.soft, fontFamily:'JetBrains Mono',
+        formatter: v => state.stackMode === 'percent' ? v + '%' : v
+      }
+    },
+    series
+  }, true);  // notMerge: true → series 数が変わる場合に古い系列を除去
+}
+
+function renderPie() {
+  const data = filtered();
+  const totals = TOKEN_DEFS.map(t => ({
+    name: t.name,
+    value: data.reduce((s, d) => s + d[t.key], 0),
+    itemStyle: { color: t.color }
+  }));
+  chartPie.setOption({
+    tooltip: {
+      trigger: 'item',
+      backgroundColor: 'rgba(15,23,42,0.96)', borderWidth: 0,
+      textStyle: { color: '#fff' },
+      valueFormatter: v => v.toLocaleString()
+    },
+    legend: { orient:'vertical', left:'right', top:'middle', textStyle: { color: COLORS.soft } },
+    series: [{
+      type:'pie',
+      radius:['52%','78%'],
+      center:['38%','50%'],
+      avoidLabelOverlap: true,
+      label:{ show:true, formatter:'{d}%', color: COLORS.ink, fontWeight:600, fontSize:12 },
+      labelLine:{ length:8, length2:6 },
+      itemStyle:{ borderColor:'#fff', borderWidth:2 },
+      data: totals
+    }]
+  }, true);
+}
+
+function renderScatter() {
+  const data = filteredActive();  // 散布図は週末を除外
+  const points = data.map(d => ({
+    name: dateLabel(d),
+    value: [d.sessions, +d.cost.toFixed(3), d.turns, d.duration],
+    itemStyle: { color: isOutlier(d) ? COLORS.c7 : COLORS.c1, opacity: 0.85 }
+  }));
+  chartScatter.setOption({
+    grid:{ left:56, right:24, top:30, bottom:50 },
+    tooltip:{
+      trigger:'item',
+      backgroundColor:'rgba(15,23,42,0.96)', borderWidth:0,
+      textStyle:{ color:'#fff' },
+      formatter: p => `<div style="font-weight:600;margin-bottom:4px;">${p.name}</div>
+        <div style="font-family:monospace;">Sessions: ${p.value[0]}</div>
+        <div style="font-family:monospace;">Cost: $${p.value[1]}</div>
+        <div style="font-family:monospace;">Turns: ${p.value[2]}</div>
+        <div style="font-family:monospace;">通話時間: ${p.value[3]} 分</div>`
+    },
+    xAxis:{
+      name:'Sessions', nameLocation:'middle', nameGap:30,
+      nameTextStyle:{ color: COLORS.soft, fontSize:11 },
+      splitLine:{ lineStyle:{ color: COLORS.line, type:'dashed' } },
+      axisLine:{ lineStyle:{ color: COLORS.line } },
+      axisLabel:{ color: COLORS.soft, fontFamily:'JetBrains Mono' }
+    },
+    yAxis:{
+      name:'Cost (USD)', nameLocation:'middle', nameGap:42,
+      nameTextStyle:{ color: COLORS.soft, fontSize:11 },
+      splitLine:{ lineStyle:{ color: COLORS.line, type:'dashed' } },
+      axisLine:{ lineStyle:{ color: COLORS.line } },
+      axisLabel:{ color: COLORS.soft, fontFamily:'JetBrains Mono' }
+    },
+    series:[{
+      type:'scatter',
+      data: points,
+      symbolSize: v => Math.max(8, Math.sqrt(v[2]) * 1.6)
+    }]
+  }, true);
+}
+
+function renderTable() {
+  const data = filtered().slice().sort((a, b) => {
+    const k = state.sortKey, dir = state.sortAsc ? 1 : -1;
+    if (k === 'date') return dir * (RAW.indexOf(a) - RAW.indexOf(b));
+    return dir * (a[k] - b[k]);
+  });
+  const tbody = document.getElementById('data-tbody');
+  tbody.innerHTML = data.map(d => {
+    const cls = d.isNoData ? 'weekend'
+              : (state.showOutlier && isOutlier(d) ? 'outlier'
+              : (state.showHighlight && isHighlight(d) ? 'highlight' : ''));
+    const badge = d.isWeekend ? '<span class="badge-week">週末</span>'
+                : (d.isNoData ? '<span class="badge-week">稼働なし</span>'
+                : (state.showOutlier && isOutlier(d) ? '<span class="badge">異常 (hang)</span>'
+                : (state.showHighlight && isHighlight(d) ? '<span class="badge-hl">重度利用</span>' : '')));
+    if (d.isNoData) {
+      const noteText = d.isWeekend ? '— データなし（休業日） —' : '— データなし（平日・稼働なし） —';
+      return `<tr class="${cls}">
+        <td>${dateLabel(d)}${badge}</td>
+        <td colspan="10" class="num" style="text-align:center;color:#94A3B8;">${noteText}</td>
+      </tr>`;
+    }
+    return `<tr class="${cls}">
+      <td>${dateLabel(d)}${badge}</td>
+      <td class="num">${d.sessions}</td>
+      <td class="num">${d.turns}</td>
+      <td class="num">${d.duration.toFixed(1)}</td>
+      <td class="num">${d.totalTokens.toLocaleString()}</td>
+      <td class="num">${d.inText.toLocaleString()}</td>
+      <td class="num">${d.inAudio.toLocaleString()}</td>
+      <td class="num">${d.cached.toLocaleString()}</td>
+      <td class="num">${d.outText.toLocaleString()}</td>
+      <td class="num">${d.outAudio.toLocaleString()}</td>
+      <td class="num" style="color:${COLORS.c1};font-weight:600;">${fmtCurrency(d.cost)}</td>
+    </tr>`;
+  }).join('');
+
+  const activeData = data.filter(d => !d.isNoData);
+  document.getElementById('table-count').textContent = activeData.length + ' 稼働日 / ' + data.length + ' 日';
+
+  const sum = (k) => activeData.reduce((s, d) => s + d[k], 0);
+  document.getElementById('sum-sessions').textContent = sum('sessions').toLocaleString();
+  document.getElementById('sum-turns').textContent = sum('turns').toLocaleString();
+  document.getElementById('sum-duration').textContent = sum('duration').toFixed(1);
+  document.getElementById('sum-totalTokens').textContent = sum('totalTokens').toLocaleString();
+  document.getElementById('sum-inText').textContent = sum('inText').toLocaleString();
+  document.getElementById('sum-inAudio').textContent = sum('inAudio').toLocaleString();
+  document.getElementById('sum-cached').textContent = sum('cached').toLocaleString();
+  document.getElementById('sum-outText').textContent = sum('outText').toLocaleString();
+  document.getElementById('sum-outAudio').textContent = sum('outAudio').toLocaleString();
+  document.getElementById('sum-cost').textContent = fmtCurrency(sum('cost'));
+}
+
+function updateKPI() {
+  const data = filteredActive();  // KPI は営業日のみで集計
+  const totalCost = data.reduce((s,d)=>s+d.cost,0);
+  const totalSess = data.reduce((s,d)=>s+d.sessions,0);
+  const days = data.length || 1;
+  document.getElementById('kpi-cost').textContent = fmtCurrency(totalCost);
+  document.getElementById('kpi-cost-avg').textContent = fmtCurrency(totalCost / days);
+  document.getElementById('kpi-cost-per-sess').textContent = fmtCurrency(totalSess ? totalCost/totalSess : 0);
+}
+
+function updateAnomalyCard() {
+  const card = document.getElementById('anomaly-card');
+  const data = filteredActive();
+  const hasAny = data.some(d => isOutlier(d) || isHighlight(d));
+  card.style.display = ((state.showOutlier || state.showHighlight) && hasAny) ? '' : 'none';
+}
+
+function renderAll() {
+  renderMain();
+  renderToken();
+  renderPie();
+  renderScatter();
+  renderTable();
+  updateKPI();
+  updateAnomalyCard();
+}
+
+// ============== Date Selectors ==============
+const dateStart = document.getElementById('dateStart');
+const dateEnd = document.getElementById('dateEnd');
+RAW.forEach((d, i) => {
+  const o1 = document.createElement('option');
+  o1.value = i; o1.textContent = dateLabel(d);
+  if (d.isWeekend) o1.style.color = '#94A3B8';
+  dateStart.appendChild(o1);
+  const o2 = o1.cloneNode(true);
+  dateEnd.appendChild(o2);
+});
+dateStart.value = 0;
+dateEnd.value = RAW.length - 1;
+
+function onDateChange() {
+  let lo = +dateStart.value, hi = +dateEnd.value;
+  if (lo > hi) {
+    // 反転を防ぐため自動でスワップ
+    [lo, hi] = [hi, lo];
+    dateStart.value = lo; dateEnd.value = hi;
+  }
+  state.rangeStart = lo; state.rangeEnd = hi;
+  renderAll();
+}
+dateStart.addEventListener('change', onDateChange);
+dateEnd.addEventListener('change', onDateChange);
+document.getElementById('dateReset').addEventListener('click', () => {
+  dateStart.value = 0; dateEnd.value = RAW.length - 1;
+  state.rangeStart = 0; state.rangeEnd = RAW.length - 1;
+  renderAll();
+});
+
+// ============== Other Interactions ==============
+document.querySelectorAll('[data-metric]').forEach(el => {
+  el.addEventListener('click', () => {
+    document.querySelectorAll('[data-metric]').forEach(x => {
+      x.classList.remove('active','c1','c2','c3','c4','c5','c6');
+    });
+    el.classList.add('active');
+    const colorMap = { cost:'c1', sessions:'c2', turns:'c3', duration:'c4', tokens:'c6' };
+    el.classList.add(colorMap[el.dataset.metric]);
+    state.metric = el.dataset.metric;
+    renderMain();
+  });
+});
+
+document.getElementById('show-outlier').addEventListener('click', () => {
+  state.showOutlier = !state.showOutlier;
+  document.getElementById('show-outlier').classList.toggle('active', state.showOutlier);
+  renderAll();
+});
+document.getElementById('show-highlight').addEventListener('click', () => {
+  state.showHighlight = !state.showHighlight;
+  document.getElementById('show-highlight').classList.toggle('active', state.showHighlight);
+  renderAll();
+});
+
+document.querySelectorAll('[data-token]').forEach(el => {
+  el.addEventListener('click', () => {
+    el.classList.toggle('active');
+    const k = el.dataset.token;
+    if (state.tokenTypes.has(k)) state.tokenTypes.delete(k);
+    else state.tokenTypes.add(k);
+    renderToken();
+    renderPie();
+  });
+});
+
+document.querySelectorAll('[data-stackmode]').forEach(el => {
+  el.addEventListener('click', () => {
+    document.querySelectorAll('[data-stackmode]').forEach(x => x.classList.remove('active'));
+    el.classList.add('active');
+    state.stackMode = el.dataset.stackmode;
+    renderToken();
+  });
+});
+
+document.getElementById('currency-usd').addEventListener('click', () => {
+  state.currency = 'USD';
+  document.getElementById('currency-usd').classList.add('active','c1');
+  document.getElementById('currency-jpy').classList.remove('active');
+  renderAll();
+});
+document.getElementById('currency-jpy').addEventListener('click', () => {
+  state.currency = 'JPY';
+  document.getElementById('currency-jpy').classList.add('active');
+  document.getElementById('currency-usd').classList.remove('active');
+  renderAll();
+});
+
+document.querySelectorAll('th[data-sort]').forEach(th => {
+  th.addEventListener('click', () => {
+    const k = th.dataset.sort;
+    if (state.sortKey === k) state.sortAsc = !state.sortAsc;
+    else { state.sortKey = k; state.sortAsc = (k === 'date'); }
+    renderTable();
+  });
+});
+
+renderAll();
+</script>
+</body>
+</html>
